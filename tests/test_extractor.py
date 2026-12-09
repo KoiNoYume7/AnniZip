@@ -289,6 +289,7 @@ def test_resume_after_crash_between_truncate_and_journal(
     path, files = archive
     real_save = Journal.save
     calls = {"n": 0}
+    monkeypatch.setattr(extractor, "JOURNAL_SAVE_INTERVAL", 0)
 
     def flaky_save(self):
         calls["n"] += 1
@@ -304,10 +305,12 @@ def test_resume_after_crash_between_truncate_and_journal(
 
     monkeypatch.setattr(Journal, "save", real_save)
 
-    journal = find_journal(path)
+    # On disk the journal still trails; find_journal reports the truth.
+    journal = Journal.load(journal_path_for(path))
     assert journal.completed == at_step - 1
     # The archive was already cut at this step's entry.
     assert path.stat().st_size == journal.entries[at_step - 1].offset
+    assert find_journal(path).completed == at_step
 
     resume(journal)
 
@@ -360,6 +363,7 @@ def test_resume_refuses_damaged_extracted_file(
     path, _ = archive
     real_save = Journal.save
     calls = {"n": 0}
+    monkeypatch.setattr(extractor, "JOURNAL_SAVE_INTERVAL", 0)
 
     def flaky_save(self):
         calls["n"] += 1
@@ -374,7 +378,7 @@ def test_resume_refuses_damaged_extracted_file(
 
     monkeypatch.setattr(Journal, "save", real_save)
 
-    journal = find_journal(path)
+    journal = Journal.load(journal_path_for(path))  # the trailing one
     entry = journal.entries[journal.completed]
     target = extractor.target_path(journal.destination, entry)
     if entry.is_directory:

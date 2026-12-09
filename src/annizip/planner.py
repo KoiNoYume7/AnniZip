@@ -28,11 +28,26 @@ from .models import (
 GIB = 1024 ** 3
 
 
+def allocated(size: int, cluster: int) -> int:
+    """Bytes a file of ``size`` really occupies: whole clusters."""
+    if cluster <= 1:
+        return size
+    return -(-size // cluster) * cluster
+
+
 def create_plan(
     archive: ArchiveInfo,
     free_space: int | None = None,
     safety_margin: int = 5 * GIB,
+    cluster_size: int = 1,
 ) -> ExtractionPlan:
+    """Simulate an in-place extraction step by step.
+
+    ``cluster_size`` is the destination's allocation unit. Every file
+    is rounded up to whole clusters, and the archive only gives back
+    whole clusters as it shrinks. With the default of 1 the numbers are
+    exact byte counts.
+    """
 
     if free_space is None:
         free_space = shutil.disk_usage(
@@ -41,6 +56,9 @@ def create_plan(
 
     if free_space < 0 or safety_margin < 0:
         raise ValueError("Space values cannot be negative")
+
+    if cluster_size < 1:
+        raise ValueError("Cluster size must be positive")
 
     initial_free = free_space
     minimum_free = free_space
@@ -59,15 +77,18 @@ def create_plan(
                 f"Invalid offset: {entry.name}"
             )
 
-        reclaimed = archive_end - entry.offset
-
-        if reclaimed < entry.compressed_size + 30:
+        if archive_end - entry.offset < entry.compressed_size + 30:
             raise ValueError(
                 f"Overlapping entry: {entry.name}"
             )
 
+        reclaimed = (
+            allocated(archive_end, cluster_size)
+            - allocated(entry.offset, cluster_size)
+        )
+
         free_before = free_space
-        free_during = free_before - entry.size
+        free_during = free_before - allocated(entry.size, cluster_size)
         free_after = free_during + reclaimed
 
         minimum_free = min(
@@ -91,7 +112,7 @@ def create_plan(
         archive_end = entry.offset
 
     # Any remaining archive prefix is removed at completion.
-    final_free = free_space + archive_end
+    final_free = free_space + allocated(archive_end, cluster_size)
 
     return ExtractionPlan(
         archive=archive,

@@ -33,6 +33,8 @@ class ArchiveEntry:
     # (year, month, day, hour, minute, second) as stored in the
     # archive; None when unknown (e.g. hand-built entries in tests).
     modified: tuple[int, int, int, int, int, int] | None = None
+    # Unix permission bits when the archive was made on Unix, else None.
+    mode: int | None = None
 
 
 @dataclass(frozen=True)

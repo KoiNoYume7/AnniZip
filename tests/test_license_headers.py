@@ -30,7 +30,13 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 
-PATTERNS = ("src/**/*.py", "src/**/*.tcss", "tests/**/*.py", "pyproject.toml")
+PATTERNS = (
+    "src/**/*.py",
+    "src/**/*.tcss",
+    "tests/**/*.py",
+    ".github/**/*.yml",
+    "pyproject.toml",
+)
 
 COPYRIGHT = re.compile(r"Copyright \(C\) (\d{4})(?:-\d{4})? KoiNoYume7")
 SPDX = "SPDX-License-Identifier: GPL-3.0-or-later"

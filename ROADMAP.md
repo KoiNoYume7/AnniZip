@@ -69,7 +69,21 @@ The work from this session.
 
 ---
 
-### v0.3 · Trust *(L, the most important milestone)*
+### v0.3 · Trust *(L, the most important milestone)* · ✅ implemented
+
+> **Status:** everything below is built and tested locally on Windows.
+> Still open: the "done when" bar, which needs CI on all three OSes
+> and a long nightly campaign. Deviations from the plan:
+> the fingerprint hashes the archive's first 64 KiB instead of mtime
+> and central directory (both change during an in-place run); symlinks
+> stay rejected; Unix permissions are kept without setuid/setgid/sticky.
+>
+> **Found by the ZIP64 tests:** saving the journal after every step was
+> quadratic (70k entries never finished). The journal is now saved at
+> most once a second and resume finds its place from the archive length.
+> What remains is a per-file OS cost: 7-15 ms per file on Windows
+> (rename and file creation, likely real-time antivirus), so 70k tiny
+> files took 18 minutes in the test. That is v0.6's job (batching).
 
 Goal: prove the destructive path is safe on real drives, under real
 crashes, on every supported OS. Nothing new for users to click; the

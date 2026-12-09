@@ -11,7 +11,10 @@ dist/
 *.rar
 
 *.annizip-journal
-*.annizip-part
+*.annizip-partial
+*.annizip-lock
+*.annizip-journal.tmp
+.hypothesis/
 
 .vscode/
 .idea/

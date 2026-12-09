@@ -27,6 +27,7 @@ from pathlib import Path
 from . import __copyright__, __license__, __version__
 from . import extractor
 from .inspector import inspect_archive
+from .fsinfo import volume_info
 from .planner import create_plan
 from .units import GIB, format_size
 
@@ -37,8 +38,35 @@ def print_header():
     print("=" * 55)
 
 
+def command_test(args):
+    archive = inspect_archive(args.archive, args.encoding)
+
+    print(f"Verifying {archive.path.name} ({len(archive.entries)} entries)")
+    line = ProgressLine()
+    try:
+        result = run_cancellable(
+            extractor.verify_archive, archive, progress=line,
+        )
+    finally:
+        line.close()
+
+    rate = result.bytes_checked / result.seconds if result.seconds else 0
+    print(f"Checked {result.entries} entries "
+          f"({format_size(result.bytes_checked)}) in {result.seconds:.1f} s "
+          f"({format_size(int(rate))}/s)")
+
+    if result.ok:
+        print("OK: every entry decompresses and matches its CRC-32.")
+        return 0
+
+    print(f"\nDAMAGED: {len(result.damaged)} entries", file=sys.stderr)
+    for name, reason in result.damaged:
+        print(f"  {name}\n      {reason}", file=sys.stderr)
+    return 3
+
+
 def command_inspect(args):
-    archive = inspect_archive(args.archive)
+    archive = inspect_archive(args.archive, args.encoding)
 
     print_header()
     print(f"Archive:       {archive.path.name}")
@@ -72,7 +100,8 @@ def command_inspect(args):
 
 
 def command_plan(args):
-    archive = inspect_archive(args.archive)
+    archive = inspect_archive(args.archive, args.encoding)
+    volume = volume_info(archive.path.parent)
 
     plan = create_plan(
         archive,
@@ -82,10 +111,14 @@ def command_plan(args):
             else None
         ),
         safety_margin=int(args.reserve * GIB),
+        cluster_size=volume.cluster_size,
     )
 
     print_header()
     print(f"Archive:       {archive.path.name}")
+    print(f"Drive:         {volume.root} ({volume.fs_type}, "
+          f"{format_size(volume.cluster_size)} clusters"
+          f"{', network' if volume.remote else ''})")
     print(f"Entries:       {len(plan.steps)}")
     print(f"Initial free:  {format_size(plan.initial_free)}")
     print(f"Minimum free:  {format_size(plan.minimum_free)}")
@@ -170,7 +203,7 @@ class ProgressLine:
         filled = round(ratio * bar_width)
         bar = "#" * filled + "-" * (bar_width - filled)
 
-        label = "release" if progress.phase == "truncating" else "extract"
+        label = {"truncating": "release", "verifying": "verify "}.get(progress.phase, "extract")
         name = progress.entry.name if progress.entry else ""
         head = (
             f"[{bar}] {ratio:6.1%}  {progress.step}/{progress.total}  "
@@ -266,7 +299,7 @@ def command_extract(args):
         )
         return 1
 
-    archive = inspect_archive(source)
+    archive = inspect_archive(source, args.encoding)
     destination = Path(
         args.output or extractor.default_destination(archive.path)
     ).resolve()
@@ -285,10 +318,14 @@ def command_extract(args):
         report(result)
         return 0
 
+    volume = extractor.check_destination(
+        archive.entries, destination, in_place=True,
+    )
     plan = create_plan(
         archive,
         free_space=extractor.free_space(destination),
         safety_margin=reserve,
+        cluster_size=volume.cluster_size,
     )
 
     if not args.yes and not confirm_in_place(archive, destination, plan):
@@ -457,6 +494,20 @@ def main():
         help="The archive, or its .annizip-journal file",
     )
     resume.set_defaults(handler=command_resume)
+
+    test = commands.add_parser(
+        "test",
+        help="Check every entry's CRC without extracting anything",
+    )
+    test.add_argument("archive")
+    test.set_defaults(handler=command_test)
+
+    for command in (inspect, plan, extract, test):
+        command.add_argument(
+            "--encoding",
+            help="Code page for file names in old archives without the "
+                 "UTF-8 flag, e.g. shift_jis or cp866 (default: cp437)",
+        )
 
     args = parser.parse_args()
 

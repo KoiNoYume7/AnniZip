@@ -22,7 +22,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "annizip"
-version = "0.1.1"
+version = "0.3.0"
 description = "Storage-efficient archive extraction utility"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -41,6 +41,7 @@ dependencies = [
 dev = [
     "pytest>=8.0",
     "pytest-asyncio>=0.24",
+    "hypothesis>=6.100",
     "textual-dev",
 ]
 
@@ -58,3 +59,7 @@ include = ["annizip*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "slow: large archives or long campaigns (run with --run-slow)",
+]

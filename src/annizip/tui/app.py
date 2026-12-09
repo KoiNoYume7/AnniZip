@@ -49,7 +49,8 @@ from .. import __version__
 from .. import extractor
 from ..inspector import inspect_archive
 from ..models import ArchiveInfo, ExtractionPlan
-from ..planner import create_plan
+from ..fsinfo import VolumeInfo, existing as existing_path, volume_info
+from ..planner import allocated, create_plan
 
 from .screens import ConsumeScreen, ErrorScreen, OpenArchiveScreen
 from .widgets import (
@@ -424,6 +425,11 @@ class AnniZipApp(App):
                             yield Button(
                                 "❚❚ Pause",
                                 id="pause-extract",
+                            )
+                            yield Button(
+                                "✔ Verify",
+                                id="verify-archive",
+                                disabled=True,
                             )
 
                         yield ExtractMonitor(
@@ -851,6 +857,7 @@ class AnniZipApp(App):
                     else None
                 ),
                 safety_margin=int(reserve * GIB),
+                cluster_size=self.volume(self.archive.path.parent).cluster_size,
             )
 
         except (ValueError, OSError) as error:
@@ -1063,6 +1070,10 @@ class AnniZipApp(App):
             busy or self.archive is None or locked
         )
         q("#resume-extract", Button).disabled = busy
+        q("#verify-archive", Button).disabled = (
+            busy or self.archive is None or locked
+        )
+        q("#verify-archive").display = not self.extracting
         q("#start-extract").display = not self.extracting
         q("#pause-extract").display = self.extracting
         q("#pause-extract", Button).disabled = False
@@ -1083,12 +1094,27 @@ class AnniZipApp(App):
         raw = raw.strip().strip('"')
         return Path(raw).expanduser().resolve() if raw else None
 
+    def volume(self, path: Path) -> VolumeInfo:
+        """Volume details, cached per existing folder (it's asked per keystroke)."""
+        key = str(existing_path(path))
+        cache = self.__dict__.setdefault("_volumes", {})
+        if key not in cache:
+            cache[key] = volume_info(Path(key))
+        return cache[key]
+
+    def copy_need(self, destination: Path) -> int:
+        cluster = self.volume(destination).cluster_size
+        return sum(
+            allocated(e.size, cluster)
+            for e in self.archive.entries if not e.is_directory
+        )
+
     def copy_fits(self) -> bool:
         if not self.archive:
             return False
         destination = self.destination_path() or self.archive.path.parent
         free = extractor.free_space(destination)
-        return free - self.archive.extracted_size >= self.reserve_bytes()
+        return free - self.copy_need(destination) >= self.reserve_bytes()
 
     def update_extract_view(self):
         for card in self.main.query(ModeCard):
@@ -1114,29 +1140,47 @@ class AnniZipApp(App):
                 style=MINT if ok else ROSE,
             )
 
-        # Copy: the whole unpacked size must fit next to the archive.
-        need = archive.extracted_size + reserve
-        copy = Text("needs ", style=MUTED)
-        copy.append(format_size(archive.extracted_size), style=TEXT)
-        copy.append(" + reserve   ", style=MUTED)
-        copy.append_text(verdict(
-            free >= need,
-            "fits",
-            f"short by {format_size(need - free)}",
-        ))
+        volume = self.volume(destination)
+
+        # Copy: the whole unpacked size (in whole clusters) must fit.
+        try:
+            extractor.check_destination(
+                archive.entries, destination, in_place=False,
+            )
+            on_disk = self.copy_need(destination)
+            need = on_disk + reserve
+            copy = Text("needs ", style=MUTED)
+            copy.append(format_size(on_disk), style=TEXT)
+            copy.append(" + reserve   ", style=MUTED)
+            copy.append_text(verdict(
+                free >= need,
+                "fits",
+                f"short by {format_size(need - free)}",
+            ))
+        except extractor.UnsafeDestination as error:
+            copy = Text(f"✕ {error}", style=ROSE)
         self.main.query_one("#mode-copy", ModeCard).set_requirement(copy)
 
-        # In-place: same drive, and the plan's low point above reserve.
+        # In-place: same drive, a trustworthy drive, and the plan's low
+        # point above the reserve.
         place = Text("lowest free ", style=MUTED)
         try:
+            problem = volume.in_place_problem()
             if not extractor.same_volume(archive.path.parent, destination):
                 place = Text(
                     "✕ destination must be on the archive's drive",
                     style=ROSE,
                 )
+            elif problem:
+                place = Text(
+                    f"✕ not safe on this drive ({volume.fs_type}"
+                    f"{', network' if volume.remote else ''})",
+                    style=ROSE,
+                )
             else:
                 plan = create_plan(
                     archive, free_space=free, safety_margin=reserve,
+                    cluster_size=volume.cluster_size,
                 )
                 place.append(format_size(max(0, plan.minimum_free)), style=TEXT)
                 place.append("   ")
@@ -1366,6 +1410,84 @@ class AnniZipApp(App):
             self.main.query_one("#pause-extract", Button).disabled = True
             self.write_log("INFO", "Pausing at the next safe point…")
 
+    # ── Verify ───────────────────────────────────────
+
+    def start_verify(self):
+        if not self.archive or self.extracting or self.loading or self.journal:
+            return
+
+        # Verifying shares the busy state with extraction: one job at a time.
+        self.extracting = True
+        self.cancel_event = threading.Event()
+
+        self.refresh_controls()
+        self.set_status("extracting")
+        self.monitor.begin(archive_total=self.archive.archive_size)
+        self.write_log("INFO", f"Verifying {self.archive.path.name}")
+        self.action_goto("extract")
+
+        self.verify_worker()
+
+    @work(thread=True, exclusive=True, group="extract")
+    def verify_worker(self):
+        def progress(update: extractor.Progress):
+            self.call_from_thread(self.monitor.update_progress, update)
+
+        try:
+            result = extractor.verify_archive(
+                self.archive, progress=progress, cancel=self.cancel_event,
+            )
+        except extractor.ExtractionCancelled:
+            self.call_from_thread(self.verify_done, None, None)
+        except Exception as error:
+            self.call_from_thread(self.verify_done, None, str(error))
+        else:
+            self.call_from_thread(self.verify_done, result, None)
+
+    def verify_done(self, result: extractor.VerifyResult | None, error: str | None):
+        self.extracting = False
+
+        if result is None:
+            if error:
+                self.set_status("error")
+                self.monitor.finish("error", Text(error, style=ROSE))
+                self.write_log("ERROR", error)
+                self.push_screen(ErrorScreen(error))
+            else:
+                self.set_status("ready")
+                self.monitor.finish("paused", Text("Verification stopped.", style=AMBER))
+        elif result.ok:
+            self.set_status("ready")
+            message = Text("✔  Archive is healthy: ", style=f"bold {MINT}")
+            message.append(
+                f"{result.entries:,} entries decompress and match their "
+                f"CRC-32 ({format_size(result.bytes_checked)} in "
+                f"{result.seconds:.1f}s).",
+                style=MUTED,
+            )
+            self.monitor.finish("done", message)
+            self.write_log("OK", f"Verified {result.entries} entries: all intact.")
+        else:
+            self.set_status("error")
+            message = Text(
+                f"✕  {len(result.damaged)} damaged "
+                f"{'entry' if len(result.damaged) == 1 else 'entries'}",
+                style=f"bold {ROSE}",
+            )
+            for name, reason in result.damaged[:5]:
+                message.append(f"\n   {name}", style=TEXT)
+                message.append(f"  {reason}", style=FAINT)
+            if len(result.damaged) > 5:
+                message.append(f"\n   … and {len(result.damaged) - 5} more", style=FAINT)
+            self.monitor.finish("error", message)
+            for name, reason in result.damaged:
+                self.write_log("ERROR", f"Damaged: {name} ({reason})")
+
+        self.refresh_controls()
+
+        if self.quit_requested:
+            self.exit()
+
     async def action_quit(self):
         if self.extracting:
             self.quit_requested = True
@@ -1414,6 +1536,8 @@ class AnniZipApp(App):
                 self.resume_extraction()
             case "pause-extract":
                 self.pause_extraction()
+            case "verify-archive":
+                self.start_verify()
 
     def on_input_changed(self, event: Input.Changed):
 

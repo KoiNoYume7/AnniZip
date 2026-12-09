@@ -311,3 +311,23 @@ async def test_interrupted_archive_opens_from_journal(archive_path, tmp_path):
 
     assert not archive_path.exists()
     assert (out / "folder" / "alpha.txt").read_bytes() == b"A" * 1000
+
+
+async def test_verify_button(archive_path):
+
+    original = archive_path.read_bytes()
+    app = AnniZipApp(archive_path)
+
+    async with app.run_test(size=(140, 50)) as pilot:
+        await wait_for_archive(app, pilot)
+        app.action_goto("extract")
+        await pilot.pause()
+
+        await pilot.click("#verify-archive")
+        await wait_until(pilot, lambda: not app.extracting, "verify never finished")
+
+        assert app.monitor.state == "done"
+        assert not app.consumed
+
+    assert archive_path.read_bytes() == original
+    assert sorted(p.name for p in archive_path.parent.iterdir()) == [archive_path.name]

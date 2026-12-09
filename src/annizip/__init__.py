@@ -16,7 +16,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-__version__ = "0.1.1"
+__version__ = "0.3.0"
 __author__ = "KoiNoYume7"
 __license__ = "GPL-3.0-or-later"
 __copyright__ = "Copyright (C) 2026 KoiNoYume7"

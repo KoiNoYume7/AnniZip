@@ -27,11 +27,14 @@ fixed order:
 1. stream the entry to `<file>.annizip-partial`, verify it,
    fsync, and atomically rename it into place;
 2. truncate the archive and fsync;
-3. mark the step complete in the journal.
+3. note the progress in the journal (at most once a second,
+   and always on pause).
 
 A crash, power cut or Ctrl+C can only land between those
 points. The archive's length on disk tells AnniZip which
-one, and `annizip resume` continues from exactly there.
+one, so the journal may lag behind: on resume, every file
+whose bytes are already gone is checked against its CRC,
+and AnniZip continues from exactly where the archive is.
 Interrupted archives also open straight into resume mode
 in the TUI.
 
@@ -44,6 +47,12 @@ in the TUI.
 - **In-place extraction**: the archive is consumed as it goes,
   with a crash-safe journal, pause and resume
 - Configurable safety reserve, checked before every step
+- **Verify** (`annizip test`, or the TUI button): check every CRC
+  without writing anything
+- Cluster-aware planning: a 1-byte file still costs a whole cluster
+- Legacy file-name code pages (`--encoding shift_jis`) and the
+  Info-ZIP Unicode Path field
+- Windows long paths (over 260 characters)
 - Terminal UI built with [Textual](https://textual.textualize.io)
 
 ## Installation
@@ -64,12 +73,19 @@ annizip extract archive.zip                     copy into ./archive/
 annizip extract archive.zip -o D:\out           copy elsewhere
 annizip extract archive.zip --in-place          consume while extracting
 annizip resume archive.zip                      continue after an interruption
+annizip test archive.zip                        verify every CRC, write nothing
+
+annizip inspect old.zip --encoding cp866        names from a legacy code page
 ```
+
+`annizip test` exits with 0 when the archive is healthy and 3 when
+any entry is damaged.
 
 In-place extraction asks you to type `consume` before it
 starts (`-y` skips that). It requires the destination to be
 on the same drive as the archive; otherwise it would save
-no space.
+no space. In-place is refused on network drives (their
+flush guarantees can't be trusted) and on FAT drives.
 
 ### TUI keys
 
@@ -86,8 +102,10 @@ no space.
 ```
 src/annizip/
     inspector.py   ZIP metadata and path validation
-    planner.py     space simulation
-    extractor.py   copy + journaled in-place extraction
+    planner.py     space simulation (cluster-aware)
+    extractor.py   copy, journaled in-place extraction, verify
+    fsinfo.py      drive type, file system and cluster size
+    locking.py     one process per archive
     cli.py         command-line interface
     tui/           Textual interface (app, screens, widgets, theme.tcss)
 tests/             pytest suite
@@ -95,11 +113,22 @@ tests/             pytest suite
 
 ## Testing
 
-python -m pytest -v
+```
+python -m pip install -e ".[dev]"
+python -m pytest -q                  everyday run
+python -m pytest -q --run-slow       plus ZIP64 at scale (needs ~10 GiB)
+```
 
-The extractor tests inject crashes at every phase of a step,
-including the window between truncation and the journal
-update, then resume and compare every byte.
+- **Kill tests** run an in-place extraction in a child process,
+  hard-kill it at a random moment, resume and compare every byte.
+  `ANNIZIP_KILL_RUNS=50` runs more of them.
+- **Property tests** (Hypothesis) pick random archives and crash
+  points, including the window between truncation and the
+  journal update. `HYPOTHESIS_PROFILE=ci` runs many more examples.
+- **Fuzz tests** mutate archives byte by byte: AnniZip must fail
+  with a clean error and never write outside the destination.
+- CI runs on Windows, Linux and macOS with Python 3.11-3.13, and
+  nightly with the slow tests and long campaigns.
 
 ## Safety
 
@@ -109,6 +138,24 @@ update, then resume and compare every byte.
 - Existing files in the destination are never overwritten.
 - Encrypted entries, unsafe paths, overlapping entries and
   unsupported compression are rejected before anything starts.
+  Both the stored name and any Unicode Path name are checked.
+- Every local header must belong to its entry.
+- Only one AnniZip process can work on an archive at a time
+  (`archive.zip.annizip-lock`).
+- Resume refuses a different file with the same name (the
+  journal holds a fingerprint of the archive's first bytes)
+  and a journal that was edited or damaged (checksum).
+- A full disk stops the run cleanly; free space and resume.
+- Unix permissions are restored without setuid, setgid or
+  sticky bits. Symlinks are rejected.
+
+### Journal compatibility
+
+A journal records the version that wrote it. AnniZip resumes
+journals from its own version and every older one it knows
+(currently versions 1 and 2), and refuses newer ones rather
+than guess. Finish an extraction with the AnniZip that
+started it, or a newer one.
 
 ## Roadmap
 

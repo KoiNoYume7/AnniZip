@@ -449,6 +449,8 @@ class ExtractMonitor(Widget):
 
         if p.phase == "truncating" and self.state == "running":
             headline = ("RELEASING", LILAC)
+        elif p.mode == "verify" and self.state == "running":
+            headline = ("VERIFYING", LILAC)
 
         head = Text(headline[0], style=f"bold {headline[1]}")
         head.append(f"  ·  step {p.step} / {p.total}", style=MUTED)
@@ -458,7 +460,8 @@ class ExtractMonitor(Widget):
         text.append_text(head)
         text.append("\n")
 
-        current = p.entry.name if p.entry is not None else "all entries written"
+        finished = "all entries checked" if p.mode == "verify" else "all entries written"
+        current = p.entry.name if p.entry is not None else finished
         if len(current) > width:
             current = "…" + current[-(width - 1):]
         text.append(current, style=TEXT if p.entry else MINT)

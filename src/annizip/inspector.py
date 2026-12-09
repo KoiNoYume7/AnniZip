@@ -18,7 +18,9 @@
 
 import re
 import stat
+import struct
 import zipfile
+import zlib
 from pathlib import Path
 
 from .models import ArchiveEntry, ArchiveInfo
@@ -64,19 +66,110 @@ def validate_name(name: str) -> str:
     return "/".join(parts).casefold()
 
 
-def inspect_archive(path: str | Path) -> ArchiveInfo:
+class InvalidArchive(zipfile.BadZipFile, ValueError):
+    """The file is not a ZIP archive AnniZip can safely read.
+
+    A ``BadZipFile`` for code that expects the stdlib error, and a
+    ``ValueError`` like every other rejection from this module.
+    """
+
+
+# Anything the stdlib parser can throw at a damaged or hostile file.
+# All of them become one clean InvalidArchive for the caller.
+PARSER_ERRORS = (
+    zipfile.BadZipFile,
+    zipfile.LargeZipFile,
+    struct.error,
+    EOFError,
+    IndexError,
+    KeyError,
+    OverflowError,
+    NotImplementedError,
+    UnicodeError,
+    TypeError,
+)
+
+UNICODE_PATH_EXTRA = 0x7075
+UTF8_FLAG = 0x800
+
+
+def raw_name(info: zipfile.ZipInfo, encoding: str | None) -> bytes:
+    """The file name bytes as stored in the headers."""
+    if info.flag_bits & UTF8_FLAG:
+        return info.orig_filename.encode("utf-8")
+    return info.orig_filename.encode(encoding or "cp437")
+
+
+def unicode_path(info: zipfile.ZipInfo, encoding: str | None) -> str | None:
+    """Decode the Info-ZIP Unicode Path extra field (0x7075).
+
+    Python 3.13 applies it itself; 3.11 and 3.12 ignore it. The field
+    only counts when its CRC matches the plain name it replaces.
+    """
+
+    extra = info.extra
+    while len(extra) >= 4:
+        kind, length = struct.unpack("<HH", extra[:4])
+        data, extra = extra[4:4 + length], extra[4 + length:]
+
+        if kind != UNICODE_PATH_EXTRA or len(data) < 5:
+            continue
+
+        version, name_crc = struct.unpack("<BL", data[:5])
+        if version != 1:
+            continue
+
+        try:
+            if name_crc != zlib.crc32(raw_name(info, encoding)):
+                continue
+        except UnicodeError:
+            continue
+
+        return data[5:].decode("utf-8")
+
+    return None
+
+
+def inspect_archive(
+    path: str | Path,
+    encoding: str | None = None,
+) -> ArchiveInfo:
+    """Read and validate an archive's metadata. Writes nothing.
+
+    ``encoding`` decodes names in legacy archives that lack the UTF-8
+    flag (for example ``"shift_jis"``); the ZIP default is cp437.
+    """
+
     path = Path(path).expanduser().resolve()
 
     if not path.is_file():
         raise FileNotFoundError(path)
 
+    try:
+        return _inspect(path, encoding)
+    except PARSER_ERRORS as error:
+        raise InvalidArchive(f"Not a valid ZIP archive: {error}") from error
+
+
+def _inspect(path: Path, encoding: str | None) -> ArchiveInfo:
     entries = []
     names = {}
     offsets = set()
 
-    with zipfile.ZipFile(path, "r") as archive:
+    options = {"metadata_encoding": encoding} if encoding else {}
+
+    with zipfile.ZipFile(path, "r", **options) as archive:
         for info in archive.infolist():
-            normalized = validate_name(info.orig_filename)
+            # Validate the raw name AND the name that will actually be
+            # written. They differ when a Unicode Path field is present
+            # or when the raw name hides a NUL byte.
+            validate_name(info.orig_filename)
+
+            decoded = unicode_path(info, encoding)
+            if decoded is not None:
+                info.filename = decoded.replace("\\", "/")
+
+            normalized = validate_name(info.filename)
 
             if normalized in names:
                 raise ValueError(
@@ -116,6 +209,18 @@ def inspect_archive(path: str | Path) -> ArchiveInfo:
                     f"Non-empty directory: {info.filename}"
                 )
 
+            if (
+                info.compress_type == zipfile.ZIP_STORED
+                and info.compress_size != info.file_size
+            ):
+                raise InvalidArchive(
+                    f"Stored entry with mismatched sizes: {info.filename}"
+                )
+
+            unix_mode = None
+            if info.create_system == 3 and mode:
+                unix_mode = stat.S_IMODE(mode)
+
             names[normalized] = info.is_dir()
             offsets.add(info.header_offset)
 
@@ -130,6 +235,7 @@ def inspect_archive(path: str | Path) -> ArchiveInfo:
                     flags=info.flag_bits,
                     is_directory=info.is_dir(),
                     modified=tuple(info.date_time),
+                    mode=unix_mode,
                 )
             )
 
