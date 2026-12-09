@@ -1,20 +1,39 @@
+# AnniZip - storage-efficient archive extraction
+# Copyright (C) 2026 KoiNoYume7
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 import argparse
 import math
+import shutil
 import sys
+import threading
 import zipfile
+from pathlib import Path
 
-from . import __version__
+from . import __copyright__, __license__, __version__
+from . import extractor
 from .inspector import inspect_archive
-from .planner import create_plan, GIB
-
-
-def format_size(size: int) -> str:
-    return f"{size / GIB:,.2f} GiB"
+from .planner import create_plan
+from .units import GIB, format_size
 
 
 def print_header():
     print()
-    print(f"AnniZip v{__version__}")
+    print(f"AnniZip v{__version__}  ·  {__copyright__}")
     print("=" * 55)
 
 
@@ -128,6 +147,197 @@ def nonnegative_number(value):
     return number
 
 
+# ── Extraction ───────────────────────────────────────
+
+
+class ProgressLine:
+    """A single self-rewriting status line on stderr."""
+
+    def __init__(self, stream=sys.stderr):
+        self.stream = stream
+        self.live = stream.isatty()
+
+    def __call__(self, progress: extractor.Progress):
+        if not self.live or progress.phase == "finished":
+            return
+
+        width = shutil.get_terminal_size((80, 20)).columns
+        ratio = (
+            progress.bytes_done / progress.bytes_total
+            if progress.bytes_total else 1.0
+        )
+        bar_width = 24
+        filled = round(ratio * bar_width)
+        bar = "#" * filled + "-" * (bar_width - filled)
+
+        label = "release" if progress.phase == "truncating" else "extract"
+        name = progress.entry.name if progress.entry else ""
+        head = (
+            f"[{bar}] {ratio:6.1%}  {progress.step}/{progress.total}  "
+            f"{label} "
+        )
+        room = max(0, width - len(head) - 1)
+        if len(name) > room:
+            name = "..." + name[-(room - 1):] if room > 1 else ""
+
+        self.stream.write("\r" + (head + name).ljust(width - 1))
+        self.stream.flush()
+
+    def close(self):
+        if self.live:
+            self.stream.write("\r" + " " * (shutil.get_terminal_size().columns - 1) + "\r")
+            self.stream.flush()
+
+
+def run_cancellable(task, *args, **kwargs):
+    """Run ``task`` in a thread so Ctrl+C becomes a clean cancel."""
+
+    cancel = threading.Event()
+    outcome = {}
+
+    def target():
+        try:
+            outcome["result"] = task(*args, cancel=cancel, **kwargs)
+        except BaseException as error:  # handed back to the main thread
+            outcome["error"] = error
+
+    worker = threading.Thread(target=target, daemon=True)
+    worker.start()
+
+    try:
+        while worker.is_alive():
+            worker.join(0.2)
+    except KeyboardInterrupt:
+        cancel.set()
+        print("\nStopping at the next safe point...", file=sys.stderr)
+        worker.join()
+
+    if "error" in outcome:
+        raise outcome["error"]
+
+    return outcome["result"]
+
+
+def report(result: extractor.ExtractionResult):
+    rate = result.bytes_written / result.seconds if result.seconds else 0
+
+    print()
+    print(f"Extracted {result.entries} entries "
+          f"({format_size(result.bytes_written)}) to {result.destination}")
+    print(f"Time:      {result.seconds:.1f} s  ({format_size(int(rate))}/s)")
+    if result.archive_removed:
+        print("Archive:   consumed and removed")
+
+
+def confirm_in_place(archive, destination, plan) -> bool:
+    print_header()
+    print("IN-PLACE EXTRACTION")
+    print("-" * 55)
+    print(f"Archive:       {archive.path}")
+    print(f"Destination:   {destination}")
+    print(f"Entries:       {len(plan.steps)}")
+    print(f"Lowest free:   {format_size(plan.minimum_free)}")
+    print()
+    print("The archive is consumed while it is extracted: each file's")
+    print("bytes are released as soon as the file is safely on disk.")
+    print("When this finishes, the archive no longer exists.")
+    print()
+    print("If interrupted, nothing is lost. Run:")
+    print(f"    annizip resume \"{archive.path}\"")
+    print()
+
+    try:
+        answer = input("Type 'consume' to continue: ")
+    except EOFError:
+        return False
+
+    return answer.strip().lower() == "consume"
+
+
+def command_extract(args):
+    # A partly consumed archive has no central directory any more,
+    # so look for its journal before trying to inspect it.
+    source = Path(args.archive).expanduser().resolve()
+    if extractor.journal_path_for(source).exists():
+        print(
+            "An interrupted in-place extraction exists for this archive.\n"
+            f"Continue it with:  annizip resume \"{source}\"",
+            file=sys.stderr,
+        )
+        return 1
+
+    archive = inspect_archive(source)
+    destination = Path(
+        args.output or extractor.default_destination(archive.path)
+    ).resolve()
+    reserve = int(args.reserve * GIB)
+
+    if not args.in_place:
+        print(f"Extracting {archive.path.name} -> {destination}")
+        line = ProgressLine()
+        try:
+            result = run_cancellable(
+                extractor.extract_copy, archive, destination,
+                reserve=reserve, progress=line,
+            )
+        finally:
+            line.close()
+        report(result)
+        return 0
+
+    plan = create_plan(
+        archive,
+        free_space=extractor.free_space(destination),
+        safety_margin=reserve,
+    )
+
+    if not args.yes and not confirm_in_place(archive, destination, plan):
+        print("Cancelled. Nothing was changed.")
+        return 1
+
+    journal = extractor.start_in_place(archive, destination, reserve=reserve)
+    return run_resume(journal)
+
+
+def run_resume(journal):
+    print(
+        f"Consuming {journal.archive.name} -> {journal.destination}"
+        f"  (step {journal.completed + 1}/{journal.total})"
+    )
+    line = ProgressLine()
+
+    try:
+        result = run_cancellable(extractor.resume, journal, progress=line)
+    except extractor.ExtractionCancelled:
+        line.close()
+        print(
+            "Paused safely. Continue with:\n"
+            f"    annizip resume \"{journal.archive}\"",
+            file=sys.stderr,
+        )
+        return 130
+    finally:
+        line.close()
+
+    report(result)
+    return 0
+
+
+def command_resume(args):
+    target = Path(args.target).expanduser().resolve()
+
+    if target.name.endswith(extractor.JOURNAL_SUFFIX):
+        journal_path = target
+    else:
+        journal_path = extractor.journal_path_for(target)
+
+    if not journal_path.exists():
+        print(f"No interrupted extraction found for {target}", file=sys.stderr)
+        return 1
+
+    return run_resume(extractor.Journal.load(journal_path))
+
+
 def command_tui(args):
     from pathlib import Path
     from .tui.app import AnniZipApp
@@ -143,12 +353,19 @@ def main():
     parser = argparse.ArgumentParser(
         prog="annizip",
         description="Storage-efficient archive utility",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
 
     parser.add_argument(
         "--version",
         action="version",
-        version=f"AnniZip {__version__}",
+        version=(
+            f"AnniZip {__version__}\n"
+            f"{__copyright__}\n"
+            f"License {__license__}: <https://www.gnu.org/licenses/gpl-3.0.html>\n"
+            "This is free software: you are free to change and redistribute it.\n"
+            "There is NO WARRANTY, to the extent permitted by law."
+        ),
     )
 
     commands = parser.add_subparsers(
@@ -204,10 +421,58 @@ def main():
     )
     plan.set_defaults(handler=command_plan)
 
+    extract = commands.add_parser(
+        "extract",
+        help="Extract an archive (copy, or in-place to save space)",
+    )
+    extract.add_argument("archive")
+    extract.add_argument(
+        "-o", "--output",
+        help="Destination folder (default: next to the archive)",
+    )
+    extract.add_argument(
+        "--in-place",
+        action="store_true",
+        help="Consume the archive while extracting it",
+    )
+    extract.add_argument(
+        "--reserve",
+        type=nonnegative_number,
+        default=5,
+        help="Minimum free space to preserve in GiB",
+    )
+    extract.add_argument(
+        "-y", "--yes",
+        action="store_true",
+        help="Skip the in-place confirmation prompt",
+    )
+    extract.set_defaults(handler=command_extract)
+
+    resume = commands.add_parser(
+        "resume",
+        help="Continue an interrupted in-place extraction",
+    )
+    resume.add_argument(
+        "target",
+        help="The archive, or its .annizip-journal file",
+    )
+    resume.set_defaults(handler=command_resume)
+
     args = parser.parse_args()
+
+    # Archive member names can hold any character; never crash on a
+    # console code page that cannot show one.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
 
     try:
         return args.handler(args)
-    except (OSError, ValueError, zipfile.BadZipFile) as error:
+    except (
+        OSError,
+        ValueError,
+        zipfile.BadZipFile,
+        extractor.ExtractionError,
+    ) as error:
         print(f"AnniZip error: {error}", file=sys.stderr)
         return 1

@@ -1,3 +1,23 @@
+/*
+ * AnniZip - storage-efficient archive extraction
+ * Copyright (C) 2026 KoiNoYume7
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
 /* ════════════════════════════════════════════════════
    AnniZip · "Midnight Ember"
    Deep plum night, lilac structure, ember highlights.
@@ -537,4 +557,103 @@ ModalScreen {
 
 #path-error {
     height: auto;
+}
+
+
+/* ── Extraction ───────────────────────────────────── */
+
+#mode-status.-danger {
+    color: $ink;
+    background: $rose;
+    text-style: bold;
+}
+
+#engine-status.-extracting { background: $ember; }
+#engine-status.-paused     { background: $amber; }
+#engine-status.-done       { background: $mint;  }
+
+.resume-banner {
+    display: none;
+    background: $amber-lo;
+    border-left: outer $amber;
+}
+
+#extract-resume {
+    height: auto;
+    align-vertical: middle;
+}
+
+#extract-resume-text {
+    width: 1fr;
+    height: auto;
+}
+
+#resume-extract {
+    margin-left: 2;
+    min-width: 14;
+}
+
+#mode-picker {
+    height: auto;
+    margin-bottom: 1;
+}
+
+/* `tall` borders hug the cell edges, so a tinted background
+   meets the frame cleanly (a `round` border would float inside
+   a filled box). */
+
+ModeCard {
+    width: 1fr;
+    height: auto;
+    padding: 0 2;
+    margin-right: 2;
+    background: $card;
+    border: tall $card;
+}
+
+ModeCard:last-of-type {
+    margin-right: 0;
+}
+
+ModeCard:hover {
+    background: $raised;
+    border: tall $raised;
+}
+
+ModeCard:focus {
+    border: tall $line-hi;
+}
+
+ModeCard.-selected {
+    background: $ember-lo;
+    border: tall $ember;
+}
+
+#mode-in-place.-selected {
+    background: #FF5D73 10%;
+    border: tall $rose;
+}
+
+ModeCard:disabled {
+    opacity: 60%;
+}
+
+#destination-row {
+    height: auto;
+    align-vertical: bottom;
+}
+
+#start-extract,
+#pause-extract {
+    min-width: 22;
+}
+
+#pause-extract {
+    background: $amber;
+    color: $ink;
+}
+
+#monitor {
+    height: auto;
+    min-height: 5;
 }

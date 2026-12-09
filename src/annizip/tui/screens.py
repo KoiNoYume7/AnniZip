@@ -1,3 +1,21 @@
+# AnniZip - storage-efficient archive extraction
+# Copyright (C) 2026 KoiNoYume7
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 from pathlib import Path
 
 from textual.app import ComposeResult
@@ -126,3 +144,68 @@ class ErrorScreen(ModalScreen[None]):
 
     def action_close(self):
         self.dismiss(None)
+
+class ConsumeScreen(ModalScreen[bool]):
+    """Last stop before an in-place extraction consumes the archive."""
+
+    BINDINGS = [
+        ("escape", "cancel", "Cancel"),
+    ]
+
+    def __init__(self, archive: Path, destination: Path, entries: int):
+        super().__init__()
+        self.archive = archive
+        self.destination = destination
+        self.entries = entries
+
+    def compose(self) -> ComposeResult:
+        from rich.text import Text
+
+        from .widgets import FAINT, MUTED, ROSE, TEXT
+
+        body = Text()
+        body.append("AnniZip will extract ", style=MUTED)
+        body.append(f"{self.entries:,} entries", style=f"bold {TEXT}")
+        body.append(" from\n", style=MUTED)
+        body.append(f"  {self.archive}\n", style=TEXT)
+        body.append("into\n", style=MUTED)
+        body.append(f"  {self.destination}\n\n", style=TEXT)
+        body.append(
+            "Each file's bytes are released from the archive as soon as "
+            "the file is verified on disk. ",
+            style=MUTED,
+        )
+        body.append(
+            "When it finishes, the archive is gone.",
+            style=f"bold {ROSE}",
+        )
+        body.append("\n\n")
+        body.append(
+            "Interruptions are safe: a journal next to the archive "
+            "lets you resume from the exact step.",
+            style=FAINT,
+        )
+
+        with Vertical(classes="dialog -error", id="consume-dialog"):
+            yield Static("Consume this archive?", classes="dialog-title")
+            yield Static(body)
+
+            with Horizontal(classes="dialog-buttons"):
+                yield Button("Keep archive", id="cancel")
+                yield Button(
+                    "Consume & extract",
+                    id="consume",
+                    variant="error",
+                )
+
+    def on_mount(self):
+        dialog = self.query_one("#consume-dialog")
+        dialog.border_title = "▲ in-place extraction"
+        dialog.border_subtitle = "esc to cancel"
+        self.query_one("#cancel", Button).focus()
+
+    def on_button_pressed(self, event: Button.Pressed):
+        self.dismiss(event.button.id == "consume")
+
+    def action_cancel(self):
+        self.dismiss(False)
