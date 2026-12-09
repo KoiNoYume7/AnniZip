@@ -1,12 +1,12 @@
 {
 	"folders": [
 		{
-			"name": "Template (main)",
+			"name": "AnniZip (main)",
 			"path": "."
 		},
 		{
-			"name": "Template (backup)",
-			"path": "../Template.bak"
+			"name": "AnniZip (backup)",
+			"path": "../AnniZip.bak"
 		}
 	],
 	"extensions": {
@@ -20,6 +20,6 @@
 		},
 		"workbench.startupEditor": "readme",
 		"workbench.editor.restoreViewState": true,
-		"powershell.cwd": "Template (main)"
+		"powershell.cwd": "AnniZip (main)"
 	}
 }
