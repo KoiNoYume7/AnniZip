@@ -1,0 +1,25 @@
+{
+	"folders": [
+		{
+			"name": "Template (main)",
+			"path": "."
+		},
+		{
+			"name": "Template (backup)",
+			"path": "../Template.bak"
+		}
+	],
+	"extensions": {
+		"recommendations": [
+			"starlitxiling.bak-syntax-highlighter"
+		]
+	},
+	"settings": {
+		"files.exclude": {
+			"**/.git": false
+		},
+		"workbench.startupEditor": "readme",
+		"workbench.editor.restoreViewState": true,
+		"powershell.cwd": "Template (main)"
+	}
+}
