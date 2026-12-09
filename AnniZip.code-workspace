@@ -11,13 +11,18 @@
 	],
 	"extensions": {
 		"recommendations": [
-			"starlitxiling.bak-syntax-highlighter"
+			"starlitxiling.bak-syntax-highlighter",
+			"KaiErikNiermann.tcss-syntax-highlighter"
 		]
 	},
 	"settings": {
 		"files.exclude": {
 			"**/.git": false
 		},
+		"files.associations": {
+			"*.tcss": "scss"
+		},
+		"scss.lint.unknownProperties": "ignore",
 		"workbench.startupEditor": "readme",
 		"workbench.editor.restoreViewState": true,
 		"powershell.cwd": "AnniZip (main)"

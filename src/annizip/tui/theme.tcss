@@ -1,0 +1,540 @@
+/* ════════════════════════════════════════════════════
+   AnniZip · "Midnight Ember"
+   Deep plum night, lilac structure, ember highlights.
+   Theme colours ($primary, $surface, …) come from the
+   `annizip-ember` Theme registered in app.py; the
+   extra shades below fill the gaps between them.
+   ════════════════════════════════════════════════════ */
+
+$ink:      #0E0B14;   /* app background            */
+$well:     #0A0810;   /* recessed areas, log       */
+$card:     #17131F;   /* panels and cards          */
+$raised:   #211B2C;   /* hover, headers            */
+$line:     #2F2740;   /* borders at rest           */
+$line-hi:  #463A5C;   /* borders on hover          */
+
+$text:     #EDE6F5;
+$muted:    #8C80A3;
+$faint:    #4A4060;
+
+$ember:    #FF8A5B;
+$ember-lo: #FF8A5B 14%;
+$lilac:    #B69CFF;
+$lilac-lo: #B69CFF 12%;
+$mint:     #5EE6A8;
+$mint-lo:  #5EE6A8 10%;
+$amber:    #FFC857;
+$amber-lo: #FFC857 10%;
+$rose:     #FF5D73;
+
+
+/* ── Shell ─────────────────────────────────────────── */
+
+Screen {
+    background: $ink;
+    color: $text;
+    layers: base overlay;
+}
+
+#topbar {
+    dock: top;
+    height: 3;
+    padding: 1 2 0 2;
+    background: $ink;
+    border-bottom: hkey $line;
+}
+
+#brand {
+    width: auto;
+    padding-right: 3;
+}
+
+#archive-title {
+    width: 1fr;
+    height: 1;
+    overflow: hidden;
+}
+
+#mode-status,
+#engine-status,
+#clock {
+    width: auto;
+    height: 1;
+    margin-left: 1;
+}
+
+#mode-status {
+    color: $muted;
+    background: $raised;
+}
+
+#engine-status {
+    text-style: bold;
+    color: $ink;
+}
+
+#engine-status.-ready { background: $mint; }
+#engine-status.-busy  { background: $amber; }
+#engine-status.-error { background: $rose; }
+
+#clock {
+    color: $muted;
+    padding-left: 1;
+}
+
+#body {
+    height: 1fr;
+}
+
+
+/* ── Sidebar ───────────────────────────────────────── */
+
+#sidebar {
+    width: 30;
+    height: 1fr;
+    padding: 1 1 1 2;
+    background: $ink;
+    border-right: vkey $line;
+}
+
+.side-heading {
+    color: $faint;
+    text-style: bold;
+    padding-left: 1;
+    margin-bottom: 1;
+}
+
+NavItem {
+    height: 1;
+    margin-bottom: 1;
+    color: $muted;
+    border-left: tall $ink;
+}
+
+NavItem:hover {
+    color: $text;
+    background: $card;
+}
+
+NavItem.-active {
+    color: $text;
+    text-style: bold;
+    background: $ember-lo;
+    border-left: tall $ember;
+}
+
+.side-spacer {
+    height: 1fr;
+}
+
+#side-info {
+    padding: 0 1;
+    margin-bottom: 1;
+    height: auto;
+}
+
+#sidebar Button {
+    width: 100%;
+    margin-top: 1;
+}
+
+
+/* ── Tabs: hidden, the sidebar drives navigation ──── */
+
+#main-tabs {
+    width: 1fr;
+    height: 1fr;
+}
+
+#main-tabs Tabs {
+    display: none;
+}
+
+TabPane {
+    padding: 0;
+    height: 1fr;
+}
+
+.page {
+    padding: 1 3 1 2;
+    height: 1fr;
+    scrollbar-size-vertical: 1;
+}
+
+
+/* ── Panels ────────────────────────────────────────── */
+
+.panel {
+    background: $ink;
+    border: round $line;
+    border-title-color: $muted;
+    border-title-style: bold;
+    border-subtitle-color: $faint;
+    padding: 1 2;
+    height: auto;
+    margin-bottom: 1;
+}
+
+.muted {
+    color: $muted;
+}
+
+
+/* ── Empty state ──────────────────────────────────── */
+
+#empty-state {
+    width: 100%;
+    height: auto;
+    margin-top: 6;
+    content-align: center middle;
+}
+
+#overview-loaded {
+    display: none;
+    height: auto;
+}
+
+#body.-loaded #empty-state {
+    display: none;
+}
+
+#body.-loaded #overview-loaded {
+    display: block;
+}
+
+
+/* ── Verdict hero ─────────────────────────────────── */
+
+.hero {
+    height: auto;
+    padding: 1 3;
+    margin-bottom: 1;
+    background: $card;
+    border-left: outer $line;
+}
+
+.hero.success-panel {
+    background: $mint-lo;
+    border-left: outer $mint;
+}
+
+.hero.warning-panel {
+    background: $amber-lo;
+    border-left: outer $amber;
+}
+
+
+/* ── Metric cards ─────────────────────────────────── */
+
+#archive-metrics {
+    grid-size: 3 2;
+    grid-gutter: 1 2;
+    grid-rows: 5;
+    height: 11;
+    margin-bottom: 1;
+}
+
+#plan-metrics {
+    grid-size: 3 1;
+    grid-gutter: 1 2;
+    grid-rows: 5;
+    height: 5;
+    margin-bottom: 1;
+}
+
+MetricCard {
+    background: $card;
+    padding: 0 2;
+    height: 5;
+    border-left: tall $lilac;
+}
+
+MetricCard:hover {
+    background: $raised;
+}
+
+MetricCard.-ember { border-left: tall $ember; }
+MetricCard.-lilac { border-left: tall $lilac; }
+MetricCard.-mint  { border-left: tall $mint;  }
+MetricCard.-amber { border-left: tall $amber; }
+
+.metric-label {
+    color: $muted;
+    text-style: bold;
+    height: 1;
+    margin-top: 1;
+}
+
+.metric-value {
+    height: 1;
+}
+
+.metric-caption {
+    color: $faint;
+    height: 1;
+}
+
+
+/* ── Storage ──────────────────────────────────────── */
+
+StorageBar {
+    height: 3;
+}
+
+#storage-before {
+    margin-bottom: 1;
+}
+
+
+/* ── Buttons ──────────────────────────────────────── */
+
+Button {
+    background: $card;
+    color: $text;
+    border: none;
+    height: 3;
+    min-width: 12;
+    text-style: bold;
+}
+
+Button:hover {
+    background: $raised;
+}
+
+Button:focus {
+    text-style: bold;
+    background: $raised;
+}
+
+Button.-primary {
+    background: $ember;
+    color: $ink;
+}
+
+Button.-primary:hover,
+Button.-primary:focus {
+    background: #FFA47E;
+}
+
+Button.-error {
+    background: $rose;
+    color: $ink;
+}
+
+Button:disabled {
+    background: $card;
+    color: $faint;
+    text-style: none;
+}
+
+
+/* ── Inputs ───────────────────────────────────────── */
+
+Input {
+    background: $well;
+    border: tall $line;
+    color: $text;
+    padding: 0 1;
+}
+
+Input:focus {
+    background: $well;
+    border: tall $ember;
+}
+
+Input > .input--placeholder {
+    color: $faint;
+}
+
+Input > .input--cursor {
+    background: $ember;
+    color: $ink;
+}
+
+#search-row {
+    height: 3;
+    margin-bottom: 1;
+}
+
+#file-search {
+    width: 1fr;
+}
+
+#search-count {
+    width: auto;
+    height: 3;
+    padding: 0 1 0 3;
+    content-align: right middle;
+}
+
+#plan-controls {
+    height: auto;
+    align-vertical: bottom;
+}
+
+.input-group {
+    width: 1fr;
+    height: auto;
+    margin-right: 2;
+}
+
+.field-label {
+    color: $muted;
+    text-style: bold;
+    height: 1;
+}
+
+#simulate {
+    min-width: 16;
+}
+
+
+/* ── Plan insights ────────────────────────────────── */
+
+#plan-insights {
+    height: auto;
+}
+
+#timeline-panel {
+    width: 3fr;
+    height: 11;
+    margin-right: 2;
+}
+
+#timeline {
+    height: 1fr;
+}
+
+#timeline-legend {
+    height: 1;
+    margin-top: 1;
+}
+
+#critical-entry {
+    width: 2fr;
+    height: 11;
+    border: round $ember 60%;
+    border-title-color: $ember;
+}
+
+
+/* ── Tables ───────────────────────────────────────── */
+
+DataTable {
+    background: $ink;
+    color: $text;
+    border: round $line;
+    border-title-color: $muted;
+    border-title-style: bold;
+    padding: 0 1;
+    scrollbar-size-vertical: 1;
+}
+
+DataTable:focus {
+    border: round $line-hi;
+}
+
+DataTable > .datatable--header {
+    background: $ink;
+    color: $faint;
+    text-style: bold;
+}
+
+DataTable > .datatable--cursor {
+    background: $ember-lo;
+    color: $text;
+    text-style: none;
+}
+
+DataTable > .datatable--hover {
+    background: $raised;
+}
+
+DataTable > .datatable--even-row {
+    background: $ink;
+}
+
+DataTable > .datatable--odd-row {
+    background: #14101B;
+}
+
+#file-table {
+    height: 1fr;
+}
+
+#plan-table {
+    height: 24;
+}
+
+
+/* ── Logs ─────────────────────────────────────────── */
+
+#engine-log {
+    background: $ink;
+    border: round $line;
+    border-title-color: $muted;
+    border-title-style: bold;
+    padding: 1 2;
+    height: 1fr;
+    scrollbar-size-vertical: 1;
+}
+
+
+/* ── Footer ───────────────────────────────────────── */
+
+Footer {
+    background: $ink;
+}
+
+
+/* ── Dialogs ──────────────────────────────────────── */
+
+ModalScreen {
+    align: center middle;
+    background: $well 80%;
+}
+
+.dialog {
+    width: 72;
+    max-width: 95%;
+    height: auto;
+    background: $card;
+    border: round $ember;
+    border-title-color: $ember;
+    border-title-style: bold;
+    border-subtitle-color: $faint;
+    padding: 1 3;
+}
+
+.dialog.-error {
+    border: round $rose;
+    border-title-color: $rose;
+}
+
+.dialog-title {
+    color: $text;
+    text-style: bold;
+    margin-bottom: 1;
+}
+
+.dialog Input {
+    margin-top: 1;
+}
+
+.dialog-buttons {
+    height: 3;
+    align-horizontal: right;
+    margin-top: 1;
+}
+
+.dialog-buttons Button {
+    margin-left: 1;
+}
+
+.error-text {
+    color: $rose;
+}
+
+#path-error {
+    height: auto;
+}

@@ -4,20 +4,32 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "annizip"
-version = "0.1.0"
+version = "0.1.1"
 description = "Storage-efficient archive extraction utility"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "textual>=1.0,<2.0",
+]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0"]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.24",
+    "textual-dev",
+]
 
 [project.scripts]
 annizip = "annizip.cli:main"
+annizip-tui = "annizip.tui.app:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+include = ["annizip*"]
+
+[tool.setuptools.package-data]
+"annizip.tui" = ["*.tcss"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+asyncio_mode = "auto"

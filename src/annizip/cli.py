@@ -128,6 +128,17 @@ def nonnegative_number(value):
     return number
 
 
+def command_tui(args):
+    from pathlib import Path
+    from .tui.app import AnniZipApp
+
+    path = Path(args.archive) if args.archive else None
+
+    AnniZipApp(path).run()
+
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(
         prog="annizip",
@@ -142,8 +153,25 @@ def main():
 
     commands = parser.add_subparsers(
         dest="command",
-        required=True,
+        required=False,
     )
+
+    parser.set_defaults(
+        handler=command_tui,
+        archive=None,
+    )
+
+    tui = commands.add_parser(
+        "tui",
+        help="Launch the interactive terminal interface",
+    )
+
+    tui.add_argument(
+        "archive",
+        nargs="?",
+    )
+
+    tui.set_defaults(handler=command_tui)
 
     inspect = commands.add_parser(
         "inspect",
