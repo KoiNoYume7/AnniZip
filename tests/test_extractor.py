@@ -436,6 +436,62 @@ def test_resume_stops_when_space_runs_out(archive, tmp_path, monkeypatch):
     assert_extracted(tmp_path / "out", files)
 
 
+def test_resume_ignores_stale_partial_in_space_check(archive, tmp_path, monkeypatch):
+    """A crash leaves a partial file; it must not count as used space.
+
+    Real case: a 62 GiB entry, 20 GiB free, and the partial from the
+    crash holding the rest. The step overwrites the partial anyway.
+    """
+    path, files = archive
+    info = inspect_archive(path)
+    journal = start_in_place(info, tmp_path / "out", reserve=0)
+
+    entry = journal.entries[0]
+    target = extractor.target_path(journal.destination, entry)
+    partial = target.with_name(target.name + extractor.PARTIAL_SUFFIX)
+    partial.parent.mkdir(parents=True, exist_ok=True)
+    partial.write_bytes(b"half-written garbage")
+
+    # "Disk full" for as long as any stale partial is still there.
+    def free(_):
+        leftovers = list((tmp_path / "out").rglob("*" + extractor.PARTIAL_SUFFIX))
+        return 0 if leftovers else 10**12
+
+    monkeypatch.setattr(extractor, "free_space", free)
+
+    resume(journal)
+    assert_extracted(tmp_path / "out", files)
+    assert not partial.exists()
+
+
+def test_resume_keeps_finished_file_instead_of_rewriting(archive, tmp_path, monkeypatch):
+    """Crash after the rename, before the truncate: the file is already whole."""
+    path, files = archive
+
+    def crash(progress):
+        if progress.phase == "truncating" and progress.step == 2:
+            raise Crash()
+
+    with pytest.raises(Crash):
+        extract_in_place(inspect_archive(path), tmp_path / "out", progress=crash)
+
+    written = []
+    real_write = extractor._write_entry
+
+    def spy(fp, entry, *args, **kwargs):
+        written.append(entry.name)
+        return real_write(fp, entry, *args, **kwargs)
+
+    monkeypatch.setattr(extractor, "_write_entry", spy)
+    journal = Journal.load(journal_path_for(path))
+    finished = journal.entries[1].name
+
+    resume(journal)
+    assert finished not in written
+    assert_extracted(tmp_path / "out", files)
+    assert not path.exists()
+
+
 def test_journal_is_human_readable_json(archive, tmp_path):
     import json
 

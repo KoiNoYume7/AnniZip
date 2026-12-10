@@ -1121,17 +1121,29 @@ def _run_step(
     elif size == expected:
         _check_cancel(cancel)
 
-        needed = allocated(entry.size, journal.cluster_size)
-        available = free_space(journal.destination)
-        if available - needed < journal.reserve:
-            raise InsufficientSpace(
-                f"Stopping before {entry.name}: extracting it would leave "
-                f"{max(0, available - needed):,} bytes free, below the "
-                f"{journal.reserve:,} byte reserve. Free some space and resume."
-            )
+        # A crash between the rename and the truncate leaves the finished
+        # file in place: keep it rather than write it again, which would
+        # briefly need its size twice.
+        done = not entry.is_directory and file_matches(target, entry)
 
-        reporter.emit("extracting", step, entry)
-        _write_entry(fp, entry, target, reporter, step, cancel)
+        if not done:
+            if not entry.is_directory:
+                # A crash mid-write leaves this entry's partial file
+                # behind. It is never trusted and the write overwrites it,
+                # but until then it holds the space checked for below.
+                _discard(target.with_name(target.name + PARTIAL_SUFFIX))
+
+            needed = allocated(entry.size, journal.cluster_size)
+            available = free_space(journal.destination)
+            if available - needed < journal.reserve:
+                raise InsufficientSpace(
+                    f"Stopping before {entry.name}: extracting it would leave "
+                    f"{max(0, available - needed):,} bytes free, below the "
+                    f"{journal.reserve:,} byte reserve. Free some space and resume."
+                )
+
+            reporter.emit("extracting", step, entry)
+            _write_entry(fp, entry, target, reporter, step, cancel)
 
         # The entry is durable on disk. Only now give its bytes back.
         reporter.emit("truncating", step, entry)
